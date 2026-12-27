@@ -21,4 +21,11 @@ export default defineConfig([
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
   },
+  {
+    // Tests and their helpers run in node, not the browser: they read PDF
+    // bytes with Buffer and inflate streams with node:zlib. Linting them
+    // against browser globals reports those as undefined.
+    files: ['**/*.test.js', 'src/lib/testutil.js'],
+    languageOptions: { globals: { ...globals.node, ...globals.vitest } },
+  },
 ])
