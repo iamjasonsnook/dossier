@@ -20,6 +20,20 @@ GlobalWorkerOptions.workerSrc = workerUrl
 // ability to test the export engine in node.
 const wasmUrl = () => new URL('wasm/', window.location.href).href
 
+/**
+ * pdf.js reports a cancelled render as an exception; it is not a failure.
+ *
+ * Matched on the exception NAME only. Matching the message for "cancelled"
+ * also swallows "Cannot use the same canvas during multiple render()
+ * operations. Use different canvas or ensure previous operations were
+ * cancelled or completed." — a real bug, hidden by its own wording.
+ */
+export const isCancelled = (err) => err?.name === 'RenderingCancelledException'
+
+/** The render currently drawing into each canvas. Weak, so a canvas that
+ *  leaves the DOM is not held alive by this map. */
+const inFlight = new WeakMap()
+
 /** Thrown when a file needs a password we do not have yet. */
 export class PasswordRequired extends Error {
   constructor(wrong = false) {
@@ -81,19 +95,56 @@ export async function loadSource(file, password) {
  * has to be folded in — rotating a page that already had a /Rotate would
  * otherwise discard it and the page would spring back.
  */
-export async function renderPage(source, pageIndex, { width, rotation = 0, dpr = window.devicePixelRatio || 1 }) {
+export async function renderPage(source, pageIndex, {
+  width, rotation = 0, dpr = window.devicePixelRatio || 1, canvas: target, taskRef,
+} = {}) {
   const page = await source.pdf.getPage(pageIndex + 1)
   const base = page.getViewport({ scale: 1, rotation: page.rotate + rotation })
   const scale = width / base.width
   const vp = page.getViewport({ scale: scale * dpr, rotation: page.rotate + rotation })
 
-  const canvas = document.createElement('canvas')
+  // Draw into a canvas the caller already has on the page when one is given.
+  // Creating one here and splicing it in with replaceChildren puts DOM under
+  // React that React does not know about, and it throws removeChild on the
+  // next update — which is exactly how this failed the first time.
+  const canvas = target || document.createElement('canvas')
   canvas.width = Math.max(1, Math.floor(vp.width))
   canvas.height = Math.max(1, Math.floor(vp.height))
   const ctx = canvas.getContext('2d', { alpha: false })
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
-  await page.render({ canvasContext: ctx, viewport: vp }).promise
+
+  // One render at a time per canvas, enforced here rather than hoped for.
+  //
+  // pdf.js refuses to start while another render is drawing into the same
+  // canvas, and cancel() does not settle synchronously — so "cancel the old
+  // one then start a new one" still races and the page stays blank. React
+  // StrictMode reproduces it on every mount; in production a zoom change
+  // faster than a render does the same. Waiting for the previous task to
+  // actually finish is the only thing that holds.
+  const previous = inFlight.get(canvas)
+  if (previous) {
+    previous.task.cancel()
+    await previous.settled.catch(() => {})
+  }
+
+  // The render task is handed back through taskRef so a caller can CANCEL it,
+  // not merely ignore its result. pdf.js refuses a second render on a canvas
+  // the first is still drawing into — "Cannot use the same canvas during
+  // multiple render() operations" — so a React effect that only sets a
+  // cancelled flag on cleanup leaves the page permanently blank. It bites in
+  // StrictMode on every mount, and in production whenever zoom changes
+  // faster than a page renders.
+  const task = page.render({ canvasContext: ctx, viewport: vp })
+  if (taskRef) taskRef.current = task
+  const settled = task.promise
+  inFlight.set(canvas, { task, settled })
+  try {
+    await settled
+  } finally {
+    if (taskRef && taskRef.current === task) taskRef.current = null
+    if (inFlight.get(canvas)?.task === task) inFlight.delete(canvas)
+  }
 
   return { canvas, cssWidth: width, cssHeight: base.height * scale }
 }
