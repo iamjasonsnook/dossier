@@ -27,6 +27,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm install
+      # Gate the deploy on lint and tests. The redaction tests in particular
+      # guard a property that is silent when it breaks: a file that looks
+      # redacted and is not.
+      - run: npm run lint
+      - run: npm test
       - run: npm run build
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
