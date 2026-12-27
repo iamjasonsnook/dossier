@@ -28,17 +28,32 @@ function PageView({
   const cssWidth = Math.round(nativeW * zoom)
   const cssHeight = Math.round(nativeH * zoom)
 
-  // Only pages near the viewport are rendered. rootMargin keeps a screen's
-  // worth either side warm so scrolling does not reveal blank paper.
+  // Two observers, deliberately.
+  //
+  // Rendering wants a generous rootMargin so a screen's worth either side is
+  // already drawn when you get there. "Which page am I on" must NOT use that
+  // margin: rootMargin inflates the box the ratio is measured against, so a
+  // page 700px below the fold reads as more than half visible and becomes
+  // the current page. The page indicator then names a page you cannot see,
+  // and every action aimed at "the current page" — rotate, crop, insert —
+  // lands on the wrong one.
   useEffect(() => {
     const el = wrapRef.current
     if (!el) return
+    const root = el.closest('.docview')
+    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting),
+      { root, rootMargin: '800px 0px', threshold: 0 })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el) return
+    const root = el.closest('.docview')
     const io = new IntersectionObserver(
-      ([e]) => {
-        setVisible(e.isIntersecting)
-        if (e.isIntersecting && e.intersectionRatio > 0.5) onVisible?.(pageIndex)
-      },
-      { root: el.closest('.docview'), rootMargin: '800px 0px', threshold: [0, 0.5] },
+      ([e]) => { if (e.intersectionRatio > 0.5) onVisible?.(pageIndex) },
+      { root, threshold: [0.5, 0.75, 1] },
     )
     io.observe(el)
     return () => io.disconnect()

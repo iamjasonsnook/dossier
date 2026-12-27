@@ -45,8 +45,17 @@ function Menu({ label, items }) {
 export default function TopBar({
   doc, menus, tool, onTool, zoom, onZoom, onFit, spread, onSpread,
   currentPage, pageCount, onGoToPage, onRotate, onUndo, onRedo, canUndo, canRedo,
-  onOpen, onExport, rightPaneOpen, onToggleRightPane, busy,
+  onOpen, onExport, rightPaneOpen, onToggleRightPane, busy, compact, phone,
 }) {
+  // On a phone the four menus do not fit beside the name and the export
+  // button. Collapsed into one, with each group kept as a labelled section
+  // so nothing moves anywhere unexpected.
+  const menuEntries = Object.entries(menus)
+  const collapsed = phone
+    ? [['Menu', menuEntries.flatMap(([group, items], i) => [
+        ...(i ? ['-'] : []), { label: group, disabled: true }, ...items,
+      ])]]
+    : menuEntries
 
   return (
     <>
@@ -58,28 +67,28 @@ export default function TopBar({
             {pageCount ? `${pageCount} page${pageCount === 1 ? '' : 's'}` : 'No document open'}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 2, marginLeft: 10 }}>
-          {Object.entries(menus).map(([label, items]) => <Menu key={label} label={label} items={items} />)}
+        <div style={{ display: 'flex', gap: 2, marginLeft: phone ? 2 : 10 }}>
+          {collapsed.map(([label, items]) => <Menu key={label} label={label} items={items} />)}
         </div>
         <div className="topbar-spacer" />
-        <button className="tbtn" style={{ color: '#fff' }} onClick={onOpen}>
-          <IconOpen size={15} /> Open
+        <button className="tbtn" style={{ color: '#fff' }} onClick={onOpen} title="Open a PDF">
+          <IconOpen size={15} />{!phone && ' Open'}
         </button>
         <button className="btn btn-primary" onClick={onExport} disabled={!pageCount || busy}>
-          {busy ? 'Working…' : 'Export PDF'}
+          {busy ? '…' : phone ? 'Export' : 'Export PDF'}
         </button>
       </header>
 
       <div className="toolbar" role="toolbar" aria-label="Quick tools">
         <button className="tbtn tbtn-icon" title="Select text (V)" aria-pressed={tool === 'select'}
                 onClick={() => onTool('select')}><IconCursor /></button>
-        <button className="tbtn tbtn-icon" title="Pan (H)" aria-pressed={tool === 'hand'}
+        <button className="tbtn tbtn-icon hide-compact" title="Pan (H)" aria-pressed={tool === 'hand'}
                 onClick={() => onTool('hand')}><IconHand /></button>
 
-        <span className="toolbar-sep" />
+        <span className="toolbar-sep hide-compact" />
 
         <button className="tbtn tbtn-icon" title="Undo (⌘Z)" onClick={onUndo} disabled={!canUndo}><IconUndo /></button>
-        <button className="tbtn tbtn-icon" title="Redo (⌘⇧Z)" onClick={onRedo} disabled={!canRedo}><IconRedo /></button>
+        <button className="tbtn tbtn-icon hide-compact" title="Redo (⌘⇧Z)" onClick={onRedo} disabled={!canRedo}><IconRedo /></button>
 
         <span className="toolbar-sep" />
 
@@ -109,21 +118,22 @@ export default function TopBar({
           <button className="tbtn tbtn-icon" title="Zoom in" onClick={() => onZoom(zoom * 1.25)}><IconZoomIn /></button>
         </span>
         <button className="tbtn tbtn-icon" title="Fit width" onClick={() => onFit('width')}><IconFitWidth /></button>
-        <button className="tbtn tbtn-icon" title="Fit page" onClick={() => onFit('page')}><IconFitPage /></button>
-        <button className="tbtn tbtn-icon" title="Two-page view" aria-pressed={spread}
+        <button className="tbtn tbtn-icon hide-compact" title="Fit page" onClick={() => onFit('page')}><IconFitPage /></button>
+        <button className="tbtn tbtn-icon hide-compact" title="Two-page view" aria-pressed={spread}
                 onClick={() => onSpread(!spread)}><IconSpread /></button>
 
-        <span className="toolbar-sep" />
+        <span className="toolbar-sep hide-compact" />
 
-        <button className="tbtn tbtn-icon" title="Rotate page anticlockwise"
+        <button className="tbtn tbtn-icon hide-compact" title="Rotate page anticlockwise"
                 onClick={() => onRotate(-90)}><IconRotateCCW /></button>
         <button className="tbtn tbtn-icon" title="Rotate page clockwise"
                 onClick={() => onRotate(90)}><IconRotateCW /></button>
 
         <span className="toolbar-spacer" />
 
-        <button className="tbtn" aria-pressed={rightPaneOpen} onClick={onToggleRightPane}>
-          <IconTools size={15} /> Tools
+        <button className="tbtn" aria-pressed={rightPaneOpen} onClick={onToggleRightPane}
+                title="Tools">
+          <IconTools size={15} />{!compact && ' Tools'}
         </button>
       </div>
     </>

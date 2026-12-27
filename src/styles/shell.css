@@ -45,6 +45,16 @@ body {
 .topbar-sub { font-size: 11px; color: rgba(255,255,255,.62); }
 .topbar-spacer { flex: 1; }
 
+/* The primary action sits ON the brand colour, so the usual filled brand
+   button is invisible there — it reads as plain text, which is what it
+   looked like until someone tried to find it. Inverted instead. */
+.topbar .btn-primary {
+  background: #fff; border-color: #fff; color: var(--brand);
+}
+.topbar .btn-primary:hover:not(:disabled) { background: var(--brand-pale); border-color: var(--brand-pale); color: var(--brand-dark); }
+.topbar .btn-primary:disabled { background: rgba(255,255,255,.28); border-color: transparent; color: rgba(255,255,255,.65); }
+.topbar .tbtn:hover { background: rgba(255,255,255,.16); }
+
 .menu { position: relative; }
 .menu-btn {
   font: inherit; font-size: 12.5px; color: var(--header-text);
@@ -101,8 +111,11 @@ body {
 .tbtn-icon { padding: 0; width: 30px; justify-content: center; }
 
 .pagebox {
-  display: inline-flex; align-items: center; gap: 5px;
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
   font-size: 12px; color: var(--text-body);
+  /* "of 3" wrapped onto a second line once the toolbar got tight, which
+     pushed the toolbar taller than its row and clipped it. */
+  white-space: nowrap;
 }
 .pagebox input {
   width: 46px; height: 26px; text-align: center;
@@ -408,9 +421,134 @@ textarea { resize: vertical; min-height: 60px; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-@media (max-width: 1100px) {
-  .rightpane { --rightpane-w: 248px; }
+/* =============================================================================
+   Compact layout (tablet and phone).
+
+   The panes become drawers that slide OVER the document rather than
+   disappearing. Hiding them was the easy change and the wrong one: on a
+   phone it left a viewer with no thumbnails, no comments, no search and no
+   tools — the whole application minus the application.
+
+   The document keeps the full width underneath, which is what matters on a
+   small screen, and a drawer is one tap away on the rail that is already
+   there.
+   ============================================================================= */
+@media (max-width: 1200px) {
+  .shell { --rightpane-w: 264px; --leftpane-w: 210px; }
 }
-@media (max-width: 860px) {
-  .leftpane, .rightpane { display: none; }
+
+/* Compact is not width alone. A 1024px laptop window has a mouse and is
+   fine with side panes; a 1024px tablet in landscape has a finger and is
+   not — the two panes leave 500px for a 612pt page. Pointer type is what
+   actually distinguishes them. */
+@media (max-width: 900px), (max-width: 1100px) and (pointer: coarse) {
+  .shell { grid-template-columns: auto 1fr 0; }
+
+  /* The rail stays in the grid; the pane it opens leaves the flow and
+     overlays, so opening one never squeezes the page. */
+  .leftpane {
+    position: fixed;
+    top: calc(var(--topbar-h) + var(--toolbar-h));
+    bottom: var(--statusbar-h);
+    left: var(--rail-w);
+    width: min(300px, calc(100vw - var(--rail-w) - 36px));
+    z-index: 40;
+    border-right: 1px solid var(--chrome-border);
+    box-shadow: var(--shadow-pop);
+  }
+
+  /* Tools arrive as a bottom sheet, which is where a thumb can reach and
+     how every other touch application presents a tool tray. */
+  .rightpane {
+    position: fixed;
+    left: 0; right: 0; bottom: var(--statusbar-h);
+    width: auto; max-height: min(62vh, 520px);
+    z-index: 45;
+    border-left: 0; border-top: 1px solid var(--chrome-border);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    box-shadow: var(--shadow-pop);
+  }
+  .rightpane::before {
+    content: ''; display: block; flex: none;
+    width: 38px; height: 4px; margin: 8px auto 2px;
+    background: var(--gray-300); border-radius: 2px;
+  }
+  .rightpane .tool-grid { grid-template-columns: repeat(4, 1fr); }
+
+  /* Mouse-only duplicates come out of the quick toolbar here, not at the
+     phone breakpoint: on a tablet they already push Tools off the end, and
+     Tools is the only way to reach the tool pane once it is a sheet.
+     Everything dropped is still in the menus. */
+  .toolbar .hide-compact { display: none; }
+
+  .pane-scrim {
+    position: fixed; inset: 0; z-index: 35;
+    background: rgba(20,20,20,.34);
+  }
+}
+
+@media (max-width: 620px) {
+  .shell { --rail-w: 44px; }
+
+  .topbar { gap: 8px; padding: 0 8px; }
+  .topbar-logo { height: 18px; }
+  .topbar-name { font-size: 12px; max-width: 16ch; }
+  .topbar-sub { display: none; }
+
+  /* The quick toolbar keeps what a reader needs on a phone and drops what
+     belongs to a mouse. Everything dropped is still in the menu. */
+  .toolbar .hide-compact { display: none; }
+  .toolbar { gap: 2px; padding: 0 6px; }
+  .zoom-readout { min-width: 42px; font-size: 11px; }
+
+  .rightpane .tool-grid { grid-template-columns: repeat(3, 1fr); }
+  .leftpane { width: min(290px, calc(100vw - var(--rail-w) - 24px)); }
+
+  .statusbar { font-size: 10.5px; gap: 8px; padding: 0 8px; }
+  .statusbar .hide-compact { display: none; }
+
+  /* A centred card on a phone wastes the screen and puts the actions in the
+     middle of it. Full width, actions at the bottom, body scrolls. */
+  .scrim { padding: 0; align-items: stretch; }
+  .dialog, .dialog.wide {
+    max-width: none; width: 100%; max-height: 100vh; height: 100%;
+    border-radius: 0; display: flex; flex-direction: column;
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  }
+  .dialog > :not(h2):not(.sub):not(.dialog-actions) { flex: 1; overflow: auto; min-height: 0; }
+  .dialog-actions {
+    position: sticky; bottom: 0; background: var(--chrome);
+    padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--chrome-border);
+  }
+  .dialog-actions .btn { flex: 1; padding: 11px 12px; }
+
+  .field-row { flex-wrap: wrap; }
+  .field-row label { width: 100%; }
+}
+
+/* =============================================================================
+   Touch.
+
+   Keyed on the pointer being coarse rather than on width: a small window on a
+   laptop still has a mouse and does not need 44px targets, while a large
+   tablet does.
+   ============================================================================= */
+@media (pointer: coarse) {
+  .tbtn, .rail-tab, .icon-btn, .btn, .tool-tile, .menu-item, .menu-btn, .swatch {
+    min-height: 44px;
+  }
+  /* Every toolbar button, not only the ones marked as icon-only: on a phone
+     the labelled ones lose their text and become 35px icons too. */
+  .tbtn, .tbtn-icon, .rail-tab, .icon-btn { min-width: 44px; }
+  /* The page box sets an explicit height, which wins over the input rule
+     below unless it is named. */
+  .pagebox input { height: 44px; min-width: 52px; }
+  .swatch { min-width: 44px; border-radius: var(--radius-sm); }
+  .menu-item { padding: 11px 12px; }
+  .list-row { padding: 11px 8px; }
+  input, select, textarea { font-size: 16px; padding: 9px 10px; }
+
+  /* A drag that places a mark must not also scroll the page under it. */
+  .overlay.drawing { touch-action: none; }
+  .docview { -webkit-overflow-scrolling: touch; }
 }

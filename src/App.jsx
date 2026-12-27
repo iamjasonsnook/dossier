@@ -4,6 +4,7 @@ import { createDocument, uid, isPointTool, isLineTool, allAnnotations } from './
 import * as ops from './lib/operations.js'
 import { buildPdf, exportImages, pagesLosingText } from './lib/export.js'
 import { comparePages } from './lib/compare.js'
+import { useMedia, COMPACT, PHONE } from './lib/useMedia.js'
 import TopBar from './components/TopBar.jsx'
 import LeftPane from './components/LeftPane.jsx'
 import DocumentView from './components/DocumentView.jsx'
@@ -23,8 +24,13 @@ export default function App() {
   const [toolOptions, setToolOptions] = useState({ color: '#FDE767' })
   const [zoom, setZoom] = useState(DEFAULT_ZOOM)
   const [spread, setSpread] = useState(false)
-  const [leftTab, setLeftTab] = useState('thumbnails')
-  const [rightOpen, setRightOpen] = useState(true)
+  const compact = useMedia(COMPACT)
+  const phone = useMedia(PHONE)
+  // On a narrow screen both panes start closed: they overlay the document,
+  // and opening onto a drawer rather than the page would be the wrong first
+  // thing to see.
+  const [leftTab, setLeftTab] = useState(() => (window.matchMedia(COMPACT).matches ? null : 'thumbnails'))
+  const [rightOpen, setRightOpen] = useState(() => !window.matchMedia(COMPACT).matches)
   const [currentPage, setCurrentPage] = useState(0)
   const [scrollTo, setScrollTo] = useState(null)
   const [selection, setSelection] = useState([])
@@ -235,13 +241,29 @@ export default function App() {
     const view = document.querySelector('.docview')
     const page = doc.pages[currentPage]
     if (!view || !page) return
-    const pad = 56
+    const pad = compact ? 16 : 56
     const w = page.rotation % 180 ? page.height : page.width
     const h = page.rotation % 180 ? page.width : page.height
     setZoom(mode === 'width'
       ? (view.clientWidth - pad) / w
       : Math.min((view.clientWidth - pad) / w, (view.clientHeight - pad) / h))
-  }, [doc.pages, currentPage])
+  }, [doc.pages, currentPage, compact])
+
+  /**
+   * Fit the first page to the screen when a document opens on a narrow
+   * one. A letter page at 100% is 612px wide; on a 390px phone that is the
+   * middle two-thirds of every line, with the margins cut off — which looks
+   * like a broken viewer rather than a zoom setting.
+   */
+  const fitted = useRef(false)
+  useEffect(() => {
+    if (!compact || !pageCount || fitted.current) return
+    fitted.current = true
+    // After the first paint, so .docview has its real width.
+    const id = requestAnimationFrame(() => fit('width'))
+    return () => cancelAnimationFrame(id)
+  }, [compact, pageCount, fit])
+  useEffect(() => { if (!pageCount) fitted.current = false }, [pageCount])
 
   /* ── Menus ─────────────────────────────────────────────────────────── */
 
@@ -331,8 +353,12 @@ export default function App() {
         canUndo={history.past.length > 0} canRedo={history.future.length > 0}
         onOpen={() => fileInput.current?.click()} onExport={() => doExport()}
         rightPaneOpen={rightOpen} onToggleRightPane={() => setRightOpen((v) => !v)}
-        busy={busy}
+        busy={busy} compact={compact} phone={phone}
       />
+
+      {compact && (leftTab || rightOpen) && (
+        <div className="pane-scrim" onPointerDown={() => { setLeftTab(null); setRightOpen(false) }} />
+      )}
 
       <LeftPane
         doc={doc} sources={sources} tab={leftTab} onTab={setLeftTab}
@@ -340,7 +366,7 @@ export default function App() {
         onSelect={(i, additive) => setSelection((s) => (additive
           ? (s.includes(i) ? s.filter((n) => n !== i) : [...s, i].sort((a, b) => a - b))
           : [i]))}
-        onGoToPage={setScrollTo}
+        onGoToPage={(i) => { setScrollTo(i); if (compact) setLeftTab(null) }}
         onReorder={(from, to) => change((d) => ops.movePage(d, from, to))}
         onRotate={(idx, deg) => change((d) => ops.rotatePages(d, idx, deg))}
         onDelete={(idx) => { change((d) => ops.deletePages(d, idx)); setSelection([]) }}
@@ -348,7 +374,7 @@ export default function App() {
         onRenameBookmark={(id, title) => change((d) => ops.renameBookmark(d, id, title))}
         onRemoveBookmark={(id) => change((d) => ops.removeBookmark(d, id))}
         search={search} onSearch={runSearch}
-        onGoToHit={(hit) => { setScrollTo(hit.pageIndex); setActiveHit(hit) }}
+        onGoToHit={(hit) => { setScrollTo(hit.pageIndex); setActiveHit(hit); if (compact) setLeftTab(null) }}
         onRemoveAttachment={(id) => change((d) => ({ ...d, attachments: d.attachments.filter((a) => a.id !== id) }))}
         onSelectMark={setSelectedMark} onUpdateMark={updateMark} onRemoveMark={removeMark}
       />
@@ -384,7 +410,8 @@ export default function App() {
 
       {rightOpen && (
         <RightPane
-          tool={tool} onTool={setTool}
+          tool={tool}
+          onTool={(t) => { setTool(t); if (compact && t !== 'select') setRightOpen(false) }}
           toolOptions={toolOptions} onToolOptions={(o) => setToolOptions((t) => ({ ...t, ...o }))}
           onDialog={setDialog}
           onAction={(a) => {
@@ -403,7 +430,7 @@ export default function App() {
       <div className="statusbar">
         <span>{pageCount ? `Page ${currentPage + 1} of ${pageCount}` : 'No document'}</span>
         <span>{Math.round(zoom * 100)}%</span>
-        {selection.length > 1 && <span>{selection.length} pages selected</span>}
+        {selection.length > 1 && <span className="hide-compact">{selection.length} pages selected</span>}
         {flattened.length > 0 && (
           <span className="status-warn">
             {flattened.length} page{flattened.length === 1 ? '' : 's'} will export as an image
@@ -411,7 +438,7 @@ export default function App() {
           </span>
         )}
         <span className="spacer" />
-        <span>{status}</span>
+        <span className="hide-compact">{status}</span>
       </div>
 
       {/* Hidden pickers */}
